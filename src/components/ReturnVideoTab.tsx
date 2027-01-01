@@ -23,6 +23,7 @@ import { db } from '../db/database.ts';
 import type { AppSettings, ScanRecord } from '../types/models.ts';
 import {
   buildReturnVideoFilename,
+  downloadBlob,
   formatBytes,
   formatDateTime,
   formatDuration,
@@ -30,15 +31,16 @@ import {
   pickSupportedVideoMimeType,
 } from '../utils/format.ts';
 import {
+  copyToClipboard,
   formatScanFormatLabel,
-  isVideoAlreadySent,
   playScanBeep,
   playSuccessChime,
   sendBrowserNotification,
+  shareVideoFiles,
   triggerVibration,
 } from '../utils/feedback.ts';
 import { apiFetch } from '../utils/api.ts';
-import { uploadReturnClipRecord } from '../utils/sync.ts';
+import { saveReturnRecordMetadata } from '../utils/sync.ts';
 import { useHardwareScanner } from '../utils/useHardwareScanner.ts';
 import { useOnlineStatus } from '../utils/useOnlineStatus.ts';
 import { BarcodeScannerBox } from './BarcodeScannerBox.tsx';
@@ -145,6 +147,8 @@ export function ReturnVideoTab({
     (ScanRecord & { duplicateToday?: boolean; duplicateAllTime?: boolean }) | null
   >(null);
   const [completedSize, setCompletedSize] = useState(0);
+  const [completedLocalUrl, setCompletedLocalUrl] = useState<string | null>(null);
+  const [showLocalPlayer, setShowLocalPlayer] = useState(false);
   const [dupInfo, setDupInfo] = useState<{
     duplicateToday: boolean;
     duplicateAllTime: boolean;
@@ -163,6 +167,15 @@ export function ReturnVideoTab({
   const startTimeRef = useRef<number>(0);
   const thumbnailRef = useRef<string | undefined>(undefined);
   const mimeTypeRef = useRef<string>('video/webm');
+  const completedBlobRef = useRef<{ blob: Blob; filename: string; mimeType: string } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (completedLocalUrl) {
+        URL.revokeObjectURL(completedLocalUrl);
+      }
+    };
+  }, [completedLocalUrl]);
 
   useEffect(() => {
     if (prefillCode) {
@@ -400,7 +413,7 @@ export function ReturnVideoTab({
 
   const handleLockCode = async (code: string, scanFormat?: string) => {
     if (!navigator.onLine) {
-      onNotify('Cần kết nối mạng để quay và tải clip hoàn lên máy chủ.', 'warning');
+      onNotify('Cần kết nối mạng để kiểm tra trùng mã & lưu thông tin đơn hoàn.', 'warning');
       return;
     }
     const clean = code.trim();
@@ -516,14 +529,26 @@ export function ReturnVideoTab({
       setUploading(true);
       playSuccessChime(settings.soundEnabled);
       triggerVibration(settings.vibrationEnabled, [60, 40, 60]);
-      onNotify(`Đã quay xong đơn ${lockedCode}! Đang tối ưu MP4 (Zalo) & tải lên...`, 'info');
+
+      // 1. Download video directly to user's device (do NOT upload to Supabase Storage)
+      downloadBlob(blob, displayName);
+      completedBlobRef.current = { blob, filename: displayName, mimeType: canonicalMime };
+      setCompletedLocalUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(blob);
+      });
+      setShowLocalPlayer(false);
+      setCompletedSize(blob.size);
+
+      onNotify(`Đã tải video về máy (${displayName}). Đang lưu mã đơn lên Supabase...`, 'info');
       try {
-        const res = await uploadReturnClipRecord({
+        // 2. Save metadata only (order code + recorder + recording time) to Supabase
+        const res = await saveReturnRecordMetadata({
           code: lockedCode,
-          blob,
           displayName,
           mimeType: canonicalMime,
           durationSec,
+          sizeBytes: blob.size,
           thumbnail: thumbnailRef.current,
         });
 
@@ -534,21 +559,21 @@ export function ReturnVideoTab({
           }
           playScanBeep(settings.soundEnabled);
           triggerVibration(settings.vibrationEnabled, [100, 60, 100]);
-          onNotify(res.error || 'Không thể tải clip lên máy chủ.', 'error');
+          onNotify(
+            `Video đã tải về máy, nhưng chưa lưu được thông tin đơn: ${res.error || 'Lỗi không xác định.'}`,
+            'warning'
+          );
           return;
         }
 
-        setCompletedSize(res.record.videoSizeBytes ?? blob.size);
         setCompletedRecord(res.record);
         playSuccessChime(settings.soundEnabled);
         triggerVibration(settings.vibrationEnabled, [80, 40, 80, 40, 100]);
-        const finalName = res.record.videoDisplayName || displayName;
-        const mp4Note =
-          res.convertedToMp4 || res.remuxedToMp4
-            ? `Đã quay xong & chuyển sang MP4 (Zalo): ${finalName}`
-            : `Đã quay xong & lưu video: ${finalName}`;
-        onNotify(mp4Note, 'success');
-        sendBrowserNotification('Đã quay xong video hoàn', `${lockedCode} · ${formatDuration(durationSec)}`);
+        onNotify(`Đã tải video về máy & lưu đơn hoàn ${lockedCode}.`, 'success');
+        sendBrowserNotification(
+          'Đã quay xong video hoàn',
+          `${lockedCode} · ${formatDuration(durationSec)} · Đã tải về máy`
+        );
       } finally {
         setUploading(false);
       }
@@ -579,20 +604,58 @@ export function ReturnVideoTab({
   };
 
   const handleDownloadCompleted = () => {
-    if (!completedRecord?.hasServerVideo || !completedRecord.serverId) {
-      onNotify('Không tìm thấy tệp video trên máy chủ.');
+    const localFile = completedBlobRef.current;
+    if (localFile) {
+      downloadBlob(localFile.blob, localFile.filename);
+      onNotify(`Đang tải lại video về máy: ${localFile.filename}`, 'info');
       return;
     }
-    const a = document.createElement('a');
-    a.href = completedRecord.videoUrl || `/api/scans/${completedRecord.serverId}/video?download=1`;
-    a.download = completedRecord.videoDisplayName || `HOAN_${completedRecord.code}.mp4`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    onNotify('Đang tải video từ máy chủ...');
+    if (completedRecord?.hasServerVideo && completedRecord.serverId) {
+      const a = document.createElement('a');
+      a.href = completedRecord.videoUrl || `/api/scans/${completedRecord.serverId}/video?download=1`;
+      a.download = completedRecord.videoDisplayName || `HOAN_${completedRecord.code}.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      onNotify('Đang tải video...');
+      return;
+    }
+    onNotify('Video đã được tải trực tiếp xuống thiết bị của bạn.');
+  };
+
+  const handleShareCompletedLocal = async () => {
+    if (!completedRecord) return;
+    const localFile = completedBlobRef.current;
+    if (localFile) {
+      const file = new File([localFile.blob], localFile.filename, {
+        type: localFile.mimeType,
+      });
+      const result = await shareVideoFiles([file]);
+      if (result === 'shared') {
+        await copyToClipboard(completedRecord.code);
+        onNotify(`Đã chia sẻ video & sao chép mã ${completedRecord.code}.`, 'success');
+        return;
+      }
+      if (result === 'aborted') return;
+    }
+    if (completedRecord.hasServerVideo) {
+      onOpenTwoTapShare(completedRecord);
+      return;
+    }
+    await copyToClipboard(completedRecord.code);
+    onNotify(
+      `Đã sao chép mã đơn ${completedRecord.code}. Mở Zalo/Mess để đính kèm file vừa tải về máy.`,
+      'info'
+    );
   };
 
   const handleRecordNext = () => {
+    completedBlobRef.current = null;
+    setCompletedLocalUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setShowLocalPlayer(false);
     setCompletedRecord(null);
     setLockedCode('');
     setInputCode('');
@@ -678,7 +741,7 @@ export function ReturnVideoTab({
               <div className="flex items-start gap-2 rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 ring-1 ring-amber-200">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
                 <span>
-                  Đang mất kết nối mạng. Tắt quay clip offline để đảm bảo lưu tệp thật lên máy chủ và ghi nhận đúng tài khoản.
+                  Đang mất kết nối mạng. Cần kết nối mạng để kiểm tra trùng mã và lưu mã đơn, người quay, thời gian quay.
                 </span>
               </div>
             )}
@@ -707,15 +770,25 @@ export function ReturnVideoTab({
               <CheckCircle2 className="h-6 w-6" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-[#059669]">Đã lưu video mở hàng hoàn</p>
+              <p className="text-xs font-semibold text-[#059669]">
+                Đã tải video về máy &amp; lưu thông tin đơn hoàn
+              </p>
               <h2 className="mt-0.5 truncate font-mono text-xl font-bold text-slate-900">
                 {completedRecord.code}
               </h2>
               <p className="mt-1 truncate font-mono text-xs text-slate-500">
                 {completedRecord.videoDisplayName}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Thời lượng {formatDuration(completedRecord.videoDurationSec)} · {formatBytes(completedSize)}
+              <p className="mt-1 text-xs text-slate-600">
+                Người quay:{' '}
+                <strong className="font-semibold text-slate-900">
+                  {completedRecord.createdByName || completedRecord.createdByUsername || '—'}
+                </strong>
+                {' · '}
+                {formatDateTime(completedRecord.createdAt)}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Thời lượng {formatDuration(completedRecord.videoDurationSec)} · {formatBytes(completedSize)} · Không lưu video trên Supabase
               </p>
             </div>
           </div>
@@ -731,7 +804,17 @@ export function ReturnVideoTab({
             </div>
           )}
 
-          {completedRecord.videoThumbnail && (
+          {showLocalPlayer && completedLocalUrl ? (
+            <div className="mt-4 overflow-hidden rounded-xl bg-slate-950">
+              <video
+                src={completedLocalUrl}
+                controls
+                playsInline
+                autoPlay
+                className="max-h-72 w-full object-contain"
+              />
+            </div>
+          ) : completedRecord.videoThumbnail ? (
             <div className="mt-4 overflow-hidden rounded-xl bg-slate-900">
               <img
                 src={completedRecord.videoThumbnail}
@@ -739,16 +822,22 @@ export function ReturnVideoTab({
                 className="max-h-72 w-full object-contain"
               />
             </div>
-          )}
+          ) : null}
 
           <div className="mt-5 grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              onClick={() => onPreviewVideo(completedRecord)}
+              onClick={() => {
+                if (completedLocalUrl) {
+                  setShowLocalPlayer((v) => !v);
+                } else {
+                  onPreviewVideo(completedRecord);
+                }
+              }}
               className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50"
             >
               <Play className="h-4 w-4" />
-              Xem lại
+              {showLocalPlayer ? 'Ẩn video' : 'Xem lại'}
             </button>
             <button
               type="button"
@@ -756,19 +845,17 @@ export function ReturnVideoTab({
               className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50"
             >
               <Download className="h-4 w-4" />
-              Tải xuống
+              Tải lại về máy
             </button>
           </div>
 
           <button
             type="button"
-            onClick={() => onOpenTwoTapShare(completedRecord)}
+            onClick={() => void handleShareCompletedLocal()}
             className="mt-2.5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#D97706] px-4 text-sm font-semibold text-white transition hover:bg-[#B45309] active:scale-[0.98]"
           >
             <Share2 className="h-4 w-4" />
-            {isVideoAlreadySent(completedRecord.sharedTarget)
-              ? 'Đã gửi · Gửi lại Zalo / Mess'
-              : 'Gửi Zalo / Mess (Quy trình 2 chạm)'}
+            Chia sẻ video / Sao chép mã
           </button>
 
           <button
@@ -896,7 +983,7 @@ export function ReturnVideoTab({
                     className="flex min-h-[48px] items-center gap-2 rounded-xl bg-red-600 px-6 text-sm font-bold text-white transition hover:bg-red-700 active:scale-[0.98]"
                   >
                     <Square className="h-4 w-4 fill-current" />
-                    Dừng &amp; Tải lên máy chủ
+                    Dừng &amp; Tải về máy
                   </button>
                 ) : (
                   <button
@@ -907,7 +994,7 @@ export function ReturnVideoTab({
                   >
                     <Video className="h-4 w-4" />
                     {uploading
-                      ? 'Đang tối ưu MP4 & tải lên...'
+                      ? 'Đang tải về & lưu mã đơn...'
                       : !isOnline
                         ? 'Mất kết nối mạng'
                         : dupInfo
@@ -919,7 +1006,7 @@ export function ReturnVideoTab({
             )}
           </div>
           <p className="text-center text-xs text-slate-500">
-            Nhãn &ldquo;HÀNG HOÀN&rdquo;, ngày giờ và mã đơn được in trực tiếp lên khung hình video trước khi lưu.
+            Video tải trực tiếp về máy sau khi dừng; Supabase chỉ lưu mã đơn, người quay và thời gian quay.
           </p>
         </div>
       )}

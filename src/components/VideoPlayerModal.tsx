@@ -123,9 +123,14 @@ export function VideoPlayerModal({
             />
           ) : missing ? (
             <div className="flex h-64 flex-col items-center justify-center px-6 text-center text-white">
-              <p className="text-sm font-medium">Không tìm thấy tệp video trên máy chủ.</p>
+              <p className="text-sm font-medium">
+                {record.hasServerVideo
+                  ? 'Không tìm thấy tệp video trên Supabase.'
+                  : 'Video đã được tải trực tiếp xuống thiết bị của người quay.'}
+              </p>
               <p className="mt-1 text-xs text-slate-400">
-                Tên tệp: {record.videoDisplayName || '—'}
+                Người quay: {record.createdByName || record.createdByUsername || '—'} · Tên tệp:{' '}
+                {record.videoDisplayName || '—'}
               </p>
             </div>
           ) : (

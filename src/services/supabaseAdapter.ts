@@ -882,16 +882,44 @@ export async function supabaseApiFetch(
       const body = parseJsonBody(init);
       const code = typeof body.code === 'string' ? body.code.trim() : '';
       const mode = body.mode === 'UNBOXING_RETURN' ? 'UNBOXING_RETURN' : 'QUICK_SHARE';
-      if (mode === 'UNBOXING_RETURN') return jsonResponse({ error: 'Clip quay hoàn phải tải lên tệp video.' }, 400);
-      if (!code) return jsonResponse({ error: 'Thiếu mã đơn' }, 400);
+      if (!code || code.length > 120) return jsonResponse({ error: 'Thiếu mã đơn hợp lệ' }, 400);
+
+      const isReturn = mode === 'UNBOXING_RETURN';
+      const durationSec = isReturn
+        ? Math.max(0, Math.round(Number(body.videoDurationSec ?? 0) || 0))
+        : 0;
+      const sizeBytes = isReturn
+        ? Math.max(0, Math.round(Number(body.videoSizeBytes ?? 0) || 0))
+        : 0;
+      const displayName =
+        isReturn && typeof body.videoDisplayName === 'string'
+          ? body.videoDisplayName.trim().slice(0, 200)
+          : null;
+      const mimeType =
+        isReturn && typeof body.videoMimeType === 'string'
+          ? body.videoMimeType.trim().slice(0, 80)
+          : null;
+
       const { data, error } = await supabase
         .from('scan_records')
         .insert({
           code,
-          barcode_format: typeof body.barcodeFormat === 'string' ? body.barcodeFormat.slice(0, 40) : 'BARCODE',
-          mode: 'QUICK_SHARE',
+          barcode_format: isReturn
+            ? 'RETURN_VIDEO'
+            : typeof body.barcodeFormat === 'string'
+              ? body.barcodeFormat.slice(0, 40)
+              : 'BARCODE',
+          mode,
           note: typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '',
-          shared_target: typeof body.sharedTarget === 'string' && ALLOWED_TARGETS.has(body.sharedTarget) ? body.sharedTarget : '',
+          shared_target:
+            typeof body.sharedTarget === 'string' && ALLOWED_TARGETS.has(body.sharedTarget)
+              ? body.sharedTarget
+              : '',
+          video_display_name: displayName,
+          video_mime_type: mimeType,
+          video_duration_sec: durationSec,
+          video_storage_path: '',
+          video_size_bytes: sizeBytes,
           created_by_user_id: user.id,
           created_by_username: user.username,
           created_by_name: user.display_name,
@@ -899,7 +927,19 @@ export async function supabaseApiFetch(
         })
         .select('*')
         .single();
-      if (error) return jsonResponse({ error: error.message }, 400);
+      if (error) {
+        if (error.code === '23505') {
+          return jsonResponse(
+            {
+              error: `Mã đơn hoàn ${code} đã tồn tại. Không thể quay trùng.`,
+              code: 'DUPLICATE_ORDER_CODE',
+              duplicateAllTime: true,
+            },
+            409
+          );
+        }
+        return jsonResponse({ error: error.message }, 400);
+      }
       return jsonResponse(await toScanDto(data as ScanRow, user), 201);
     }
 

@@ -1,0 +1,9 @@
+.aistudio/
+.ai-studio/
+supabase/
+server.ts
+product_pic/
+storage/
+.env
+.env.*
+!.env.example

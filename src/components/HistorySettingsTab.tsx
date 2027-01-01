@@ -265,6 +265,7 @@ export function HistorySettingsTab({
 
                       <div className="flex shrink-0 items-center gap-1.5">
                         {isVideo &&
+                          rec.hasServerVideo &&
                           (typeof rec.canAccessVideo === 'boolean'
                             ? rec.canAccessVideo
                             : isManager || (rec.createdByUserId != null && rec.createdByUserId === currentUser.id)) && (

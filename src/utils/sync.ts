@@ -103,70 +103,62 @@ export async function saveScanRecord(
   }
 }
 
-/** Upload real recorded return clip video file to server storage (online-only). */
-export async function uploadReturnClipRecord(input: {
+/** Save return-video metadata only (order code, recorder, timestamp) without uploading video bytes to Supabase Storage. */
+export async function saveReturnRecordMetadata(input: {
   code: string;
-  blob: Blob;
   displayName: string;
   mimeType: string;
   durationSec: number;
+  sizeBytes: number;
   thumbnail?: string;
   note?: string;
 }): Promise<{
   ok: boolean;
   record?: ScanRecord;
   duplicateBlocked?: boolean;
-  convertedToMp4?: boolean;
-  remuxedToMp4?: boolean;
   error?: string;
 }> {
   const cleanCode = input.code.trim();
   if (!navigator.onLine) {
     return {
       ok: false,
-      error: 'Cần kết nối mạng để tải clip lên máy chủ. Không hỗ trợ tạo clip offline.',
+      error: 'Cần kết nối mạng để lưu mã đơn, người quay và thời gian lên hệ thống.',
     };
   }
 
-  const formData = new FormData();
-  const canonicalMime = normalizeVideoMimeType(input.mimeType || input.blob.type);
-  const ext =
-    canonicalMime === 'video/mp4'
-      ? '.mp4'
-      : canonicalMime === 'video/quicktime'
-        ? '.mov'
-        : '.webm';
-  const safeName = input.displayName || `HOAN_${cleanCode}${ext}`;
-  const uploadBlob =
-    input.blob.type && input.blob.type.split(';')[0].trim().toLowerCase() === canonicalMime
-      ? input.blob
-      : new Blob([input.blob], { type: canonicalMime });
-  formData.append('video', uploadBlob, safeName);
-  formData.append('code', cleanCode);
-  formData.append('videoDisplayName', safeName);
-  formData.append('videoDurationSec', String(Math.max(0, Math.round(input.durationSec))));
-  if (input.note) formData.append('note', input.note.trim());
-
   try {
-    const res = await apiFetch('/api/scans/upload', {
+    const res = await apiFetch('/api/scans', {
       method: 'POST',
-      body: formData,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: cleanCode,
+        barcodeFormat: 'RETURN_VIDEO',
+        mode: 'UNBOXING_RETURN',
+        note: input.note?.trim() || '',
+        videoDisplayName: input.displayName.slice(0, 200),
+        videoMimeType: normalizeVideoMimeType(input.mimeType),
+        videoDurationSec: Math.max(0, Math.round(input.durationSec)),
+        videoSizeBytes: Math.max(0, Math.round(input.sizeBytes)),
+      }),
     });
+
     if (res.status === 409) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       return {
         ok: false,
         duplicateBlocked: true,
-        error: body.error || `Mã đơn hoàn ${cleanCode} đã tồn tại. Không thể thêm trùng.`,
+        error: body.error || `Mã đơn hoàn ${cleanCode} đã tồn tại. Không thể ghi trùng.`,
       };
     }
+
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       return {
         ok: false,
-        error: body.error || 'Không thể tải clip lên máy chủ.',
+        error: body.error || 'Không thể lưu thông tin đơn hoàn lên hệ thống.',
       };
     }
+
     const data = (await res.json()) as ServerScanDto;
     const savedRecord: ScanRecord = {
       serverId: data.id,
@@ -175,14 +167,13 @@ export async function uploadReturnClipRecord(input: {
       mode: 'UNBOXING_RETURN',
       note: data.note || '',
       sharedTarget: data.sharedTarget || '',
-      videoDisplayName: data.videoDisplayName || safeName,
-      videoMimeType: data.videoMimeType || input.mimeType,
+      videoDisplayName: data.videoDisplayName || input.displayName,
+      videoMimeType: data.videoMimeType || normalizeVideoMimeType(input.mimeType),
       videoDurationSec: data.videoDurationSec ?? input.durationSec,
       videoThumbnail: input.thumbnail,
-      videoSizeBytes: data.videoSizeBytes ?? input.blob.size,
-      hasServerVideo: Boolean(data.hasServerVideo),
+      videoSizeBytes: data.videoSizeBytes ?? input.sizeBytes,
+      hasServerVideo: false,
       canAccessVideo: true,
-      videoUrl: data.videoUrl || `/api/scans/${data.id}/video`,
       createdAt: data.createdAt,
       createdByUserId: data.createdByUserId,
       createdByUsername: data.createdByUsername,
@@ -194,13 +185,11 @@ export async function uploadReturnClipRecord(input: {
     return {
       ok: true,
       record: { ...savedRecord, id: localId },
-      convertedToMp4: Boolean(data.convertedToMp4),
-      remuxedToMp4: Boolean(data.remuxedToMp4),
     };
   } catch {
     return {
       ok: false,
-      error: 'Không kết nối được máy chủ khi tải clip lên.',
+      error: 'Không kết nối được Supabase để lưu thông tin đơn hoàn.',
     };
   }
 }
