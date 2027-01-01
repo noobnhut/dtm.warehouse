@@ -1346,10 +1346,12 @@ export async function supabaseApiFetch(
         return { ok: false, status, error: detail };
       }
       if (errObj.name === 'FunctionsFetchError') {
+        const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+        console.error('[admin-users] FunctionsFetchError:', error);
         return {
           ok: false,
           status: 502,
-          error: 'Không kết nối được Edge Function admin-users (thường do lỗi CORS / ALLOWED_ORIGIN hoặc chưa deploy xong).',
+          error: `Không kết nối được Edge Function "admin-users" từ ${currentOrigin || 'trình duyệt'}. Kiểm tra: (1) Đã dán code mới & Deploy lại function tên đúng "admin-users", (2) Tạm xóa/cập nhật ALLOWED_ORIGIN cho khớp domain hiện tại, (3) Nếu dùng khóa mới (sb_publishable), thử tắt tạm Verify JWT trên Dashboard.`,
         };
       }
       return {
