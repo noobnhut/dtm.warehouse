@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-signal-teal: #0F766E;
+  --color-signal-teal-dark: #0D5F59;
+  --color-emerald-ok: #059669;
+  --color-parcel-amber: #D97706;
+  --color-parcel-amber-dark: #B45309;
+  --color-zalo: #0068FF;
+  --color-messenger: #0084FF;
+  --color-canvas: #F4F7F6;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: #0f172a;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--color-canvas);
+  }
+
+  /* Keep focus outlines clean and accessible */
+  :focus-visible {
+    outline: 2px solid #0F766E;
+    outline-offset: 2px;
+  }
+}
+
+/* Safe area helper utilities */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.14);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.25);
+}
+
+/* Smooth scanner frame animation respecting reduced motion */
+@keyframes scan-beam {
+  0%, 100% {
+    transform: translateY(-48px);
+    opacity: 0.7;
+  }
+  50% {
+    transform: translateY(48px);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-scan-beam {
+    animation: scan-beam 2.2s ease-in-out infinite;
+  }
+}
+
+/* Clean styling for html5-qrcode container so it fills its viewport smoothly */
+#qr-reader-main video,
+#qr-reader-packing video,
+#qr-reader-return video,
+#qr-reader-find video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: 0.75rem;
+}
+#qr-reader-main > div,
+#qr-reader-packing > div,
+#qr-reader-return > div,
+#qr-reader-find > div {
+  border: none !important;
+}
+#qr-shaded-region {
+  border-color: rgba(15, 23, 42, 0.45) !important;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Quét Đơn",
+  "description": "Ứng dụng PWA quét mã vận đơn, ghi nhận đóng gói, quay video mở hàng hoàn có nhãn trực tiếp và gửi nhanh Zalo/Messenger theo quy trình 2 chạm.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
