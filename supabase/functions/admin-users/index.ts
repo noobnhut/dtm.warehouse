@@ -40,6 +40,8 @@ function buildCorsHeaders(req: Request): Record<string, string> {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Max-Age': '86400',
     'Vary': 'Origin',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
   };
 }
 
@@ -95,7 +97,15 @@ Deno.serve(async (req) => {
       });
     }
 
-    const body = await req.json();
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return new Response(JSON.stringify({ error: 'Dữ liệu JSON không hợp lệ.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
     const action = String(body?.action ?? '');
 
     if (action === 'create_user') {
@@ -124,8 +134,8 @@ Deno.serve(async (req) => {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
-      if (password.length < 8) {
-        return new Response(JSON.stringify({ error: 'Mật khẩu phải có ít nhất 8 ký tự.' }), {
+      if (password.length < 8 || password.length > 128) {
+        return new Response(JSON.stringify({ error: 'Mật khẩu phải từ 8 đến 128 ký tự.' }), {
           status: 400,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
@@ -205,7 +215,7 @@ Deno.serve(async (req) => {
     if (action === 'reset_password') {
       const profileId = Number(body?.profileId);
       const newPassword = String(body?.newPassword ?? '');
-      if (!Number.isInteger(profileId) || profileId <= 0 || newPassword.length < 8) {
+      if (!Number.isInteger(profileId) || profileId <= 0 || newPassword.length < 8 || newPassword.length > 128) {
         return new Response(JSON.stringify({ error: 'Thông tin đặt lại mật khẩu không hợp lệ.' }), {
           status: 400,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -260,9 +270,9 @@ Deno.serve(async (req) => {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
-  } catch (err) {
+  } catch {
     return new Response(
-      JSON.stringify({ error: err instanceof Error ? err.message : 'Lỗi máy chủ' }),
+      JSON.stringify({ error: 'Lỗi máy chủ nội bộ. Vui lòng thử lại sau.' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

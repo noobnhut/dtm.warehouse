@@ -5,10 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Quét Đơn — Quản lý vận đơn &amp; Video hoàn</title>
     <meta name="description" content="Ứng dụng PWA quét mã vận đơn, ghi nhận đóng gói, quay video mở hàng hoàn có nhãn trực tiếp và gửi nhanh Zalo/Messenger theo quy trình 2 chạm." />
+    <meta name="robots" content="index, follow" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Quét Đơn" />
+    <meta property="og:locale" content="vi_VN" />
     <meta property="og:title" content="Quét Đơn — Quản lý vận đơn &amp; Video hoàn" />
     <meta property="og:description" content="Quét mã vận đơn, ghi nhận đóng gói, quay video mở hàng hoàn có nhãn ngày giờ và chia sẻ nhanh Zalo/Messenger." />
-    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/pwa-512x512.png" />
+    <meta property="og:image:alt" content="Quét Đơn — Ứng dụng quản lý vận đơn và video hoàn hàng" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Quét Đơn — Quản lý vận đơn &amp; Video hoàn" />
+    <meta name="twitter:description" content="Quét mã vận đơn, ghi nhận đóng gói, quay video mở hàng hoàn có nhãn ngày giờ và chia sẻ nhanh Zalo/Messenger." />
+    <meta name="twitter:image" content="/pwa-512x512.png" />
     <meta name="theme-color" content="#0F766E" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -19,8 +28,29 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Quét Đơn",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "All",
+        "inLanguage": "vi",
+        "description": "Ứng dụng PWA quét mã vận đơn, ghi nhận đóng gói, quay video mở hàng hoàn có nhãn trực tiếp và gửi nhanh Zalo/Messenger theo quy trình 2 chạm.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "VND"
+        }
+      }
+    </script>
   </head>
   <body class="bg-[#F4F7F6] text-slate-900 antialiased selection:bg-[#0F766E]/20 selection:text-[#0F766E]">
+    <noscript>
+      <div style="padding:2rem;text-align:center;font-family:sans-serif;">
+        Vui lòng bật JavaScript để sử dụng ứng dụng Quét Đơn.
+      </div>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

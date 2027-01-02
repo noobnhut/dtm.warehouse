@@ -29,10 +29,8 @@ import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { LoginScreen } from './components/LoginScreen.tsx';
 import { ProfileModal, getInitials } from './components/ProfileModal.tsx';
 import { ScanTab } from './components/ScanTab.tsx';
-import { TwoTapShareModal } from './components/TwoTapShareModal.tsx';
-import { VideoPlayerModal } from './components/VideoPlayerModal.tsx';
 
-// Code-split heavier tabs so initial startup & Scan tab load significantly faster
+// Code-split heavier tabs & modals so initial startup & Scan tab load significantly faster
 const PackingTab = lazy(() => import('./components/PackingTab.tsx').then((m) => ({ default: m.PackingTab })));
 const ReturnVideoTab = lazy(() => import('./components/ReturnVideoTab.tsx').then((m) => ({ default: m.ReturnVideoTab })));
 const VideosTab = lazy(() => import('./components/VideosTab.tsx').then((m) => ({ default: m.VideosTab })));
@@ -40,6 +38,8 @@ const FindProductTab = lazy(() => import('./components/FindProductTab.tsx').then
 const ManageProductsTab = lazy(() => import('./components/ManageProductsTab.tsx').then((m) => ({ default: m.ManageProductsTab })));
 const ManageAccountsTab = lazy(() => import('./components/ManageAccountsTab.tsx').then((m) => ({ default: m.ManageAccountsTab })));
 const HistorySettingsTab = lazy(() => import('./components/HistorySettingsTab.tsx').then((m) => ({ default: m.HistorySettingsTab })));
+const TwoTapShareModal = lazy(() => import('./components/TwoTapShareModal.tsx').then((m) => ({ default: m.TwoTapShareModal })));
+const VideoPlayerModal = lazy(() => import('./components/VideoPlayerModal.tsx').then((m) => ({ default: m.VideoPlayerModal })));
 
 type ToastTone = 'info' | 'success' | 'warning' | 'error';
 
@@ -282,12 +282,21 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-[#F4F7F6] text-slate-900">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-[#0F766E] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Bỏ qua tới nội dung chính
+      </a>
       {/* Desktop Left Sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-200/80 bg-white lg:flex">
         <div className="flex h-16 items-center gap-3 border-b border-slate-100 px-5">
           <img
             src="/icon.svg"
             alt="Biểu tượng Quét Đơn"
+            width={36}
+            height={36}
+            decoding="async"
             className="h-9 w-9 shrink-0 rounded-xl"
           />
           <span className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">
@@ -310,6 +319,7 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setActiveTab(item.id)}
                 className={`flex min-h-[46px] w-full items-center gap-3 rounded-xl px-3.5 text-sm font-semibold transition whitespace-nowrap ${accentClass}`}
               >
@@ -331,6 +341,7 @@ export default function App() {
                   <button
                     key={item.id}
                     type="button"
+                    aria-current={active ? 'page' : undefined}
                     onClick={() => setActiveTab(item.id)}
                     className={`flex min-h-[46px] w-full items-center gap-3 rounded-xl px-3.5 text-sm font-semibold transition whitespace-nowrap ${
                       active
@@ -358,6 +369,9 @@ export default function App() {
               <img
                 src={currentUser.avatarUrl!}
                 alt={currentUser.displayName}
+                width={36}
+                height={36}
+                decoding="async"
                 onError={() => setAvatarFailed(true)}
                 className="h-9 w-9 shrink-0 rounded-xl object-cover"
               />
@@ -398,6 +412,9 @@ export default function App() {
             <img
               src="/icon.svg"
               alt="Quét Đơn"
+              width={28}
+              height={28}
+              decoding="async"
               className="h-7 w-7 shrink-0 rounded-lg lg:hidden"
             />
             <h1 className="truncate text-base font-bold tracking-tight text-slate-900 lg:text-lg">
@@ -416,6 +433,9 @@ export default function App() {
                 <img
                   src={currentUser.avatarUrl!}
                   alt={currentUser.displayName}
+                  width={36}
+                  height={36}
+                  decoding="async"
                   onError={() => setAvatarFailed(true)}
                   className="h-full w-full object-cover"
                 />
@@ -427,7 +447,7 @@ export default function App() {
         </header>
 
         {/* Scrollable page body with bottom padding for mobile tab bar */}
-        <main className="mx-auto max-w-6xl px-4 pb-24 pt-5 lg:px-8 lg:pb-10 lg:pt-6">
+        <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-24 pt-5 outline-none lg:px-8 lg:pb-10 lg:pt-6">
           <Suspense
             fallback={
               <div className="flex min-h-[240px] items-center justify-center rounded-2xl bg-white/70 text-sm font-medium text-slate-500">
@@ -532,6 +552,7 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setActiveTab(item.id)}
                 className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 px-1 transition ${
                   isManager ? 'min-w-[60px] shrink-0 flex-1' : ''
@@ -561,22 +582,28 @@ export default function App() {
         onNotify={notify}
       />
 
-      <VideoPlayerModal
-        record={previewRecord}
-        isManager={isManager}
-        currentUserId={currentUser.id}
-        onClose={() => setPreviewRecord(null)}
-        onShare={(rec) => openTwoTapForRecords([rec], false)}
-        onNotify={notify}
-      />
+      <Suspense fallback={null}>
+        {previewRecord && (
+          <VideoPlayerModal
+            record={previewRecord}
+            isManager={isManager}
+            currentUserId={currentUser.id}
+            onClose={() => setPreviewRecord(null)}
+            onShare={(rec) => openTwoTapForRecords([rec], false)}
+            onNotify={notify}
+          />
+        )}
 
-      <TwoTapShareModal
-        open={shareOpen}
-        items={shareQueue}
-        combinedMode={shareCombined}
-        onClose={() => setShareOpen(false)}
-        onNotify={notify}
-      />
+        {shareOpen && (
+          <TwoTapShareModal
+            open={shareOpen}
+            items={shareQueue}
+            combinedMode={shareCombined}
+            onClose={() => setShareOpen(false)}
+            onNotify={notify}
+          />
+        )}
+      </Suspense>
 
       <OfflineIndicator />
 

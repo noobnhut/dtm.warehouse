@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import type * as XLSXTypes from 'xlsx';
 import {
   STORAGE_BUCKETS,
   usernameToSupabaseEmail,
@@ -152,7 +152,19 @@ function pickRowValue(normalized: Map<string, unknown>, aliases: string[]): unkn
   return '';
 }
 
-function parseExcelPackedAt(raw: unknown, nowMs: number): { ok: true; value: number } | { ok: false; error: string } {
+let xlsxPromise: Promise<typeof XLSXTypes> | null = null;
+function loadXlsx(): Promise<typeof XLSXTypes> {
+  if (!xlsxPromise) {
+    xlsxPromise = import('xlsx');
+  }
+  return xlsxPromise;
+}
+
+function parseExcelPackedAt(
+  XLSX: typeof XLSXTypes,
+  raw: unknown,
+  nowMs: number
+): { ok: true; value: number } | { ok: false; error: string } {
   if (raw === undefined || raw === null || raw === '') {
     return { ok: true, value: nowMs };
   }
@@ -196,7 +208,7 @@ function parseExcelPackedAt(raw: unknown, nowMs: number): { ok: true; value: num
 }
 
 function escapeIlike(raw: string): string {
-  return raw.replace(/[%_,()]/g, ' ').trim();
+  return raw.replace(/[%_,()*\\"'`\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 }
 
 function parseJsonBody(init: RequestInit): Record<string, unknown> {
@@ -222,12 +234,29 @@ async function readBodyAsArrayBuffer(body: BodyInit | null | undefined): Promise
   return new ArrayBuffer(0);
 }
 
+const avatarUrlCache = new Map<string, { url: string | null; expiresAt: number }>();
+const AVATAR_CACHE_TTL_MS = 45 * 60 * 1000;
+
+function clearAvatarUrlCache(avatarPath?: string): void {
+  if (avatarPath) {
+    avatarUrlCache.delete(avatarPath);
+  } else {
+    avatarUrlCache.clear();
+  }
+}
+
 async function getSignedAvatarUrl(avatarPath: string): Promise<string | null> {
   if (!avatarPath) return null;
   if (/^https?:\/\//i.test(avatarPath)) return avatarPath;
+  const cached = avatarUrlCache.get(avatarPath);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.url;
+  }
   const supabase = getSupabaseClient();
   const { data } = await supabase.storage.from(STORAGE_BUCKETS.avatars).createSignedUrl(avatarPath, 3600);
-  return data?.signedUrl ?? null;
+  const url = data?.signedUrl ?? null;
+  avatarUrlCache.set(avatarPath, { url, expiresAt: Date.now() + AVATAR_CACHE_TTL_MS });
+  return url;
 }
 
 function cleanProductImageField(raw: unknown): string {
@@ -386,13 +415,14 @@ async function toProductDto(row: ProductRow) {
   };
 }
 
-function fileResponseFromWorkbook(wb: XLSX.WorkBook, filename: string): Response {
+function fileResponseFromWorkbook(XLSX: typeof XLSXTypes, wb: XLSXTypes.WorkBook, filename: string): Response {
   const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
   return new Response(buf, {
     status: 200,
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="${filename}"`,
+      'X-Content-Type-Options': 'nosniff',
     },
   });
 }
@@ -451,6 +481,7 @@ export async function supabaseApiFetch(
     }
 
     if (pathname === '/api/auth/logout' && method === 'POST') {
+      clearAvatarUrlCache();
       await supabase.auth.signOut();
       return jsonResponse({ ok: true });
     }
@@ -502,6 +533,7 @@ export async function supabaseApiFetch(
         .select('*')
         .single();
       if (error) return jsonResponse({ error: error.message }, 400);
+      clearAvatarUrlCache(storagePath);
       return jsonResponse(await toUserDto(data as ProfileRow));
     }
 
@@ -624,14 +656,16 @@ export async function supabaseApiFetch(
         }
         return base;
       });
+      const XLSX = await loadXlsx();
       const sheet = sheetData.length > 0 ? XLSX.utils.json_to_sheet(sheetData, { header: headers }) : XLSX.utils.aoa_to_sheet([headers]);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, sheet, 'Dong goi');
       await logAudit(user, { action: 'packing.export_excel', entityType: 'packing', details: { rowCount: rows.length, scope } });
-      return fileResponseFromWorkbook(wb, `danh_sach_dong_goi_${scope === 'today' ? 'hom_nay' : 'tat_ca'}_${buildDateStamp()}.xlsx`);
+      return fileResponseFromWorkbook(XLSX, wb, `danh_sach_dong_goi_${scope === 'today' ? 'hom_nay' : 'tat_ca'}_${buildDateStamp()}.xlsx`);
     }
 
     if (pathname === '/api/packing/import-template.xlsx' && method === 'GET') {
+      const XLSX = await loadXlsx();
       const sampleRows = [
         { 'Mã đơn': 'SPXVN012345678901', 'Người gói': user.display_name, 'Thời gian đóng gói': formatViDateTime(Date.now()), 'Ghi chú': 'Hàng dễ vỡ (dòng mẫu)' },
         { 'Mã đơn': 'GHN987654321002', 'Người gói': user.display_name, 'Thời gian đóng gói': '', 'Ghi chú': 'Bỏ trống giờ sẽ lấy giờ hiện tại' },
@@ -639,12 +673,13 @@ export async function supabaseApiFetch(
       const sheet = XLSX.utils.json_to_sheet(sampleRows, { header: ['Mã đơn', 'Người gói', 'Thời gian đóng gói', 'Ghi chú'] });
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, sheet, 'Mau nhap dong goi');
-      return fileResponseFromWorkbook(wb, 'mau_nhap_dong_goi.xlsx');
+      return fileResponseFromWorkbook(XLSX, wb, 'mau_nhap_dong_goi.xlsx');
     }
 
     if (pathname === '/api/packing/import' && method === 'POST') {
       const arrBuf = await readBodyAsArrayBuffer(init.body);
       if (arrBuf.byteLength === 0) return jsonResponse({ error: 'Chưa nhận được nội dung file Excel hợp lệ.' }, 400);
+      const XLSX = await loadXlsx();
       const wb = XLSX.read(arrBuf, { type: 'array', cellDates: false });
       const firstSheet = wb.SheetNames[0];
       if (!firstSheet) return jsonResponse({ error: 'File Excel không có sheet dữ liệu nào.' }, 400);
@@ -695,7 +730,7 @@ export async function supabaseApiFetch(
         const rawPacker = unescapeExcelText(pickRowValue(normalized, PACKER_ALIASES));
         const packerName = isManager && rawPacker ? rawPacker.slice(0, 80) : user.display_name;
         const note = unescapeExcelText(pickRowValue(normalized, NOTE_ALIASES)).slice(0, 500);
-        const t = parseExcelPackedAt(pickRowValue(normalized, TIME_ALIASES), nowMs);
+        const t = parseExcelPackedAt(XLSX, pickRowValue(normalized, TIME_ALIASES), nowMs);
         if (!t.ok) {
           skippedInvalid += 1;
           if (errors.length < 15) errors.push(`Dòng ${rowNum}: ${t.error}`);
@@ -1242,6 +1277,7 @@ export async function supabaseApiFetch(
     if (pathname === '/api/products/import' && method === 'POST') {
       if (!isManager) return jsonResponse({ error: 'Chỉ quản lý mới có quyền nhập sản phẩm' }, 403);
       const arrBuf = await readBodyAsArrayBuffer(init.body);
+      const XLSX = await loadXlsx();
       const wb = XLSX.read(arrBuf, { type: 'array' });
       const sheet = wb.Sheets[wb.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
