@@ -104,11 +104,19 @@ Deno.serve(async (req) => {
       const password = String(body?.password ?? '');
       const role = body?.role === 'quản lý' ? 'quản lý' : 'nhân viên';
 
-      if (!/^[a-z0-9._-]{3,50}$/.test(username)) {
-        return new Response(JSON.stringify({ error: 'Tên đăng nhập không hợp lệ.' }), {
-          status: 400,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+      const isValidShortUsername = /^[a-z0-9._-]{2,50}$/.test(username);
+      const isValidEmail = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(username) && username.length <= 120;
+      if (!isValidShortUsername && !isValidEmail) {
+        return new Response(
+          JSON.stringify({
+            error:
+              'Tên đăng nhập không hợp lệ. Chỉ dùng chữ thường không dấu (a-z), số (0-9), dấu . _ - (2–50 ký tự, không khoảng trắng) hoặc email hợp lệ.',
+          }),
+          {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          }
+        );
       }
       if (!displayName || displayName.length > 60) {
         return new Response(JSON.stringify({ error: 'Tên hiển thị bắt buộc và tối đa 60 ký tự.' }), {

@@ -19,7 +19,6 @@ import {
 } from 'lucide-react';
 import { db } from '../db/database.ts';
 import {
-  DEFAULT_PACKERS,
   type AppSettings,
   type AuthUserProfile,
   type PackingRecord,
@@ -81,13 +80,9 @@ export function PackingTab({
   const activePackerName = currentUser.displayName;
   const isManager = currentUser.role === 'quản lý';
 
-  const packerList = useMemo(() => {
-    const list: string[] = [...DEFAULT_PACKERS];
-    if (activePackerName && !list.includes(activePackerName)) {
-      list.unshift(activePackerName);
-    }
-    return list;
-  }, [activePackerName]);
+  const [managedUsers, setManagedUsers] = useState<
+    Array<{ id: string; displayName: string; isActive: boolean }>
+  >([]);
   const [orderCode, setOrderCode] = useState('');
   const [note, setNote] = useState('');
   const [useCustomTime, setUseCustomTime] = useState(false);
@@ -127,7 +122,42 @@ export function PackingTab({
     }
   }, [prefillCode, onPrefillConsumed]);
 
-  // Faster debounced & abortable duplicate check against SQLite
+  // Fetch real user list for managers so filter matches system accounts
+  useEffect(() => {
+    if (!isManager || !isOnline) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await apiFetch('/api/users');
+        if (!res.ok || cancelled) return;
+        const rows = (await res.json()) as Array<{
+          id: string;
+          displayName: string;
+          isActive: boolean;
+        }>;
+        if (!cancelled && Array.isArray(rows)) {
+          setManagedUsers(
+            rows
+              .filter((u) => typeof u?.displayName === 'string' && u.displayName.trim().length > 0)
+              .map((u) => ({
+                id: u.id,
+                displayName: u.displayName.trim(),
+                isActive: Boolean(u.isActive),
+              }))
+          );
+        }
+      } catch {
+        // Keep existing user list / record-derived names when offline or forbidden
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isManager, isOnline]);
+
+  // Debounced & abortable duplicate check
   useEffect(() => {
     const clean = orderCode.trim();
     if (clean.length < 3 || !navigator.onLine) {
@@ -164,7 +194,7 @@ export function PackingTab({
     };
   }, [orderCode]);
 
-  // Fetch cancelled records from SQLite when manager toggles view
+  // Fetch cancelled records when manager toggles view
   useEffect(() => {
     if (!isManager || !showCancelled) {
       setCancelledRecords([]);
@@ -237,6 +267,30 @@ export function PackingTab({
     [allRecords, todayStart]
   );
 
+  const packerList = useMemo(() => {
+    const seen = new Set<string>();
+    const add = (name: string | undefined | null) => {
+      const clean = (name ?? '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+      }
+    };
+
+    // Active accounts first, then current user, then inactive accounts, then any historical packers in records
+    for (const u of managedUsers) {
+      if (u.isActive) add(u.displayName);
+    }
+    add(activePackerName);
+    for (const u of managedUsers) {
+      if (!u.isActive) add(u.displayName);
+    }
+    for (const r of allRecords) {
+      add(r.packerName);
+    }
+
+    return Array.from(seen);
+  }, [managedUsers, activePackerName, allRecords]);
+
   const packerCounts = useMemo(() => {
     const map: Record<string, number> = {};
     for (const p of packerList) map[p] = 0;
@@ -245,6 +299,16 @@ export function PackingTab({
     }
     return map;
   }, [todayRecords, packerList]);
+
+  const scopePackerCounts = useMemo(() => {
+    const base = scope === 'today' ? todayRecords : allRecords;
+    const map: Record<string, number> = {};
+    for (const p of packerList) map[p] = 0;
+    for (const r of base) {
+      map[r.packerName] = (map[r.packerName] ?? 0) + 1;
+    }
+    return map;
+  }, [scope, todayRecords, allRecords, packerList]);
 
   const filteredRecords = useMemo(() => {
     const base = scope === 'today' ? todayRecords : allRecords;
@@ -690,6 +754,21 @@ export function PackingTab({
               className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 text-sm text-slate-900 focus:border-[#0F766E] focus:bg-white focus:outline-none"
             />
           </div>
+          <select
+            value={packerFilter}
+            onChange={(e) => setPackerFilter(e.target.value)}
+            aria-label="Lọc theo danh sách user"
+            className="min-h-[44px] max-w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 focus:border-[#0F766E] focus:outline-none sm:max-w-[210px]"
+          >
+            <option value="ALL">
+              Tất cả user ({scope === 'today' ? todayRecords.length : allRecords.length})
+            </option>
+            {packerList.map((packer) => (
+              <option key={packer} value={packer}>
+                {packer} ({scopePackerCounts[packer] ?? 0})
+              </option>
+            ))}
+          </select>
           {isManager && (
             <button
               type="button"

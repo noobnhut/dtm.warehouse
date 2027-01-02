@@ -1,6 +1,6 @@
 # Hướng dẫn chuyển sang Supabase cho **Quét Đơn**
 
-Dự án đã được tái cấu trúc theo lớp API trung tâm (`/src/config/apiConfig.ts`, `/src/config/supabase.ts`, `/src/services/supabaseAdapter.ts`). Khi bạn cấu hình `VITE_SUPABASE_URL` và `VITE_SUPABASE_ANON_KEY`, toàn bộ ứng dụng sẽ chạy trực tiếp trên **Supabase** (Auth + PostgreSQL + Storage) mà không cần Express hay SQLite.
+Dự án đã được cấu trúc theo lớp API trung tâm (`/src/config/apiConfig.ts`, `/src/config/supabase.ts`, `/src/services/supabaseAdapter.ts`). Khi bạn cấu hình `VITE_SUPABASE_URL` và `VITE_SUPABASE_ANON_KEY`, toàn bộ ứng dụng sẽ chạy trực tiếp trên **Supabase** (Auth + PostgreSQL + Storage).
 
 ## Bước 1: Tạo bảng, RLS & Storage trên Supabase
 1. Mở **Supabase Dashboard** → **SQL Editor** → **New Query**.

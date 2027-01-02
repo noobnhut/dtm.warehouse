@@ -770,15 +770,23 @@ export function ManageAccountsTab({ currentUser, onNotify }: ManageAccountsTabPr
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700">Tên đăng nhập</label>
+              <label className="block text-xs font-semibold text-slate-700">
+                Tên đăng nhập{' '}
+                <span className="font-normal text-slate-400">(không dấu, không khoảng trắng)</span>
+              </label>
               <input
                 type="text"
                 required
+                autoCapitalize="none"
+                spellCheck={false}
                 value={newUsername}
                 onChange={(e) => setNewUsername(e.target.value)}
-                placeholder="VD: dustyman.minh"
+                placeholder="VD: dustyman.minh hoặc email"
                 className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-sm focus:border-[#0F766E] focus:bg-white focus:outline-none"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Chữ thường không dấu (a-z), số (0-9), dấu <span className="font-mono">. _ -</span> (2–50 ký tự) hoặc email hợp lệ.
+              </p>
             </div>
 
             <div>

@@ -137,7 +137,7 @@ export function HistorySettingsTab({
       if (res.ok) {
         onNotify(`Đồng bộ xong: gửi ${res.pushed} mục, nhận ${res.pulled} mục.`);
       } else {
-        onNotify('Không thể kết nối máy chủ SQLite (đang offline).');
+        onNotify('Không thể kết nối máy chủ (đang offline).');
       }
     } finally {
       setSyncing(false);
@@ -556,7 +556,7 @@ export function HistorySettingsTab({
                 className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
               >
                 <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
-                Đồng bộ SQLite {unsyncedCount > 0 ? `(${unsyncedCount})` : ''}
+                Đồng bộ dữ liệu {unsyncedCount > 0 ? `(${unsyncedCount})` : ''}
               </button>
 
               {isManager && (

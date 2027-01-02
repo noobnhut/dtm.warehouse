@@ -79,7 +79,7 @@ export interface ScanRecord {
   hasServerVideo?: boolean;
   canAccessVideo?: boolean;
   videoUrl?: string;
-  synced?: number; // 1 synced with SQLite, 0 pending
+  synced?: number; // 1 synced with server, 0 pending
   createdAt: number;
   createdByUserId?: number | null;
   createdByUsername?: string;
@@ -99,7 +99,7 @@ export interface PackingRecord {
   packerName: string;
   packedAt: number;
   note: string;
-  synced?: number; // 1 synced with SQLite, 0 pending
+  synced?: number; // 1 synced with server, 0 pending
   createdByUserId?: number | null;
   createdByUsername?: string;
   updatedByUsername?: string;

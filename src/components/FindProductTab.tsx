@@ -53,9 +53,10 @@ export function FindProductTab({
     sizes: [],
     totalProducts: 0,
   });
+  const [filtersLoaded, setFiltersLoaded] = useState(false);
   const [items, setItems] = useState<ProductItem[]>([]);
   const [totalMatched, setTotalMatched] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const [failedImages, setFailedImages] = useState<Set<number>>(new Set());
@@ -80,6 +81,10 @@ export function FindProductTab({
     return () => window.clearTimeout(id);
   }, [query]);
 
+  const hasSearchCriteria = Boolean(
+    debouncedQuery || selectedCategory || selectedColor || selectedSize
+  );
+
   const loadFilters = useCallback(async () => {
     try {
       const res = await apiFetch('/api/products/filters');
@@ -88,10 +93,20 @@ export function FindProductTab({
       setFilters(data);
     } catch {
       // Keep previous filters when offline
+    } finally {
+      setFiltersLoaded(true);
     }
   }, []);
 
   const loadProducts = useCallback(async () => {
+    if (!debouncedQuery && !selectedCategory && !selectedColor && !selectedSize) {
+      setItems([]);
+      setTotalMatched(0);
+      setErrorMsg('');
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setErrorMsg('');
     try {
@@ -101,7 +116,7 @@ export function FindProductTab({
       if (selectedColor) params.set('color', selectedColor);
       if (selectedSize) params.set('size', selectedSize);
 
-      const url = `/api/products${params.toString() ? `?${params.toString()}` : ''}`;
+      const url = `/api/products?${params.toString()}`;
       const res = await apiFetch(url);
       if (!res.ok) {
         throw new Error('Không thể tải danh sách sản phẩm.');
@@ -111,7 +126,7 @@ export function FindProductTab({
       setTotalMatched(typeof data.total === 'number' ? data.total : (data.items?.length ?? 0));
       setFailedImages(new Set());
     } catch {
-      setErrorMsg('Không kết nối được máy chủ SQLite để tìm hàng.');
+      setErrorMsg('Không kết nối được máy chủ để tìm hàng.');
     } finally {
       setLoading(false);
     }
@@ -122,8 +137,15 @@ export function FindProductTab({
   }, [loadFilters]);
 
   useEffect(() => {
+    if (!hasSearchCriteria) {
+      setItems([]);
+      setTotalMatched(0);
+      setErrorMsg('');
+      setLoading(false);
+      return;
+    }
     void loadProducts();
-  }, [loadProducts]);
+  }, [hasSearchCriteria, loadProducts]);
 
   const activeFilterCount =
     (selectedCategory ? 1 : 0) + (selectedColor ? 1 : 0) + (selectedSize ? 1 : 0);
@@ -160,11 +182,15 @@ export function FindProductTab({
         onNotify(data.error || 'Lỗi nạp file Excel.');
         return;
       }
-      onNotify(`Đã nạp ${data.importedCount ?? 0} dòng sản phẩm vào SQLite.`);
+      onNotify(`Đã nạp ${data.importedCount ?? 0} dòng sản phẩm.`);
       setSelectedCategory('');
       setSelectedColor('');
       setSelectedSize('');
-      await Promise.all([loadFilters(), loadProducts()]);
+      setQuery('');
+      setDebouncedQuery('');
+      setItems([]);
+      setTotalMatched(0);
+      await loadFilters();
     } catch {
       onNotify('Không thể tải file Excel lên máy chủ.');
     } finally {
@@ -259,18 +285,30 @@ export function FindProductTab({
         {/* Summary line */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            {filters.totalProducts > 0 ? (
-              <>
-                Đang hiển thị{' '}
-                <strong className="font-mono tabular-nums text-slate-900">{items.length}</strong>
-                {totalMatched > items.length ? ` / ${totalMatched}` : ''} kết quả · Tổng kho{' '}
-                <strong className="font-mono tabular-nums text-[#0F766E]">
-                  {filters.totalProducts}
-                </strong>{' '}
-                mã hàng
-              </>
+            {!filtersLoaded ? (
+              'Đang kiểm tra kho sản phẩm...'
+            ) : filters.totalProducts > 0 ? (
+              hasSearchCriteria ? (
+                <>
+                  Đang hiển thị{' '}
+                  <strong className="font-mono tabular-nums text-slate-900">{items.length}</strong>
+                  {totalMatched > items.length ? ` / ${totalMatched}` : ''} kết quả · Tổng kho{' '}
+                  <strong className="font-mono tabular-nums text-[#0F766E]">
+                    {filters.totalProducts}
+                  </strong>{' '}
+                  mã hàng
+                </>
+              ) : (
+                <>
+                  Tổng kho{' '}
+                  <strong className="font-mono tabular-nums text-[#0F766E]">
+                    {filters.totalProducts}
+                  </strong>{' '}
+                  mã hàng · Nhập từ khóa, quét mã hoặc chọn bộ lọc để tìm.
+                </>
+              )
             ) : (
-              'Chưa có dữ liệu sản phẩm trong SQLite.'
+              'Chưa có dữ liệu sản phẩm.'
             )}
           </span>
           {(activeFilterCount > 0 || query) && (
@@ -376,6 +414,10 @@ export function FindProductTab({
         <div className="rounded-2xl bg-white py-14 text-center text-sm text-slate-500 shadow-sm ring-1 ring-slate-200/70">
           Đang tra cứu sản phẩm...
         </div>
+      ) : !filtersLoaded ? (
+        <div className="rounded-2xl bg-white py-14 text-center text-sm text-slate-500 shadow-sm ring-1 ring-slate-200/70">
+          Đang chuẩn bị chức năng tìm hàng...
+        </div>
       ) : filters.totalProducts === 0 ? (
         <div className="rounded-2xl bg-white px-6 py-14 text-center shadow-sm ring-1 ring-slate-200/70">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-[#0F766E]">
@@ -404,6 +446,18 @@ export function FindProductTab({
               Vui lòng liên hệ Quản lý để nạp hoặc cập nhật dữ liệu Excel sản phẩm.
             </p>
           )}
+        </div>
+      ) : !hasSearchCriteria ? (
+        <div className="rounded-2xl bg-white px-6 py-14 text-center shadow-sm ring-1 ring-slate-200/70">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-[#0F766E]">
+            <Search className="h-6 w-6" />
+          </div>
+          <h3 className="mt-3 text-base font-bold text-slate-900">
+            Nhập từ khóa hoặc quét mã để tìm hàng
+          </h3>
+          <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-500">
+            Danh sách sản phẩm chỉ hiển thị khi bạn tìm kiếm theo mã SP, Seller SKU, tên hàng, vị trí kệ hoặc chọn bộ lọc loại / màu / size.
+          </p>
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-2xl bg-white px-6 py-14 text-center shadow-sm ring-1 ring-slate-200/70">

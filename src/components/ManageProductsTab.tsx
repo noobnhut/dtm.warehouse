@@ -783,7 +783,7 @@ export function ManageProductsTab({ onNotify }: ManageProductsTabProps) {
                   {editingItem ? 'Chỉnh sửa sản phẩm' : 'Thêm sản phẩm mới'}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Cập nhật trực tiếp vào danh sách kho SQLite.
+                  Cập nhật trực tiếp vào danh sách kho trên hệ thống.
                 </p>
               </div>
               <button

@@ -194,7 +194,7 @@ export async function saveReturnRecordMetadata(input: {
   }
 }
 
-/** Update note / sharedTarget on SQLite first (online-only). */
+/** Update note / sharedTarget on server first (online-only). */
 export async function updateScanRecord(
   localId: number,
   patch: Partial<Pick<ScanRecord, 'note' | 'sharedTarget'>>
@@ -228,7 +228,7 @@ export async function updateScanRecord(
   }
 }
 
-/** Delete/cancel scan record or clip on SQLite FIRST (owner/manager + reason + atomic audit + physical file delete), then remove locally. */
+/** Delete/cancel scan record or clip on server FIRST (owner/manager + reason + atomic audit + storage file delete), then remove locally. */
 export async function deleteScanRecord(
   record: ScanRecord,
   reason = ''
@@ -362,7 +362,7 @@ export async function savePackingRecord(
   }
 }
 
-/** Edit packing record note and optional packing time (owner or manager) on SQLite first, then update locally. */
+/** Edit packing record note and optional packing time (owner or manager) on server first, then update locally. */
 export async function updatePackingRecordNote(
   record: PackingRecord,
   note: string,
@@ -401,7 +401,7 @@ export async function updatePackingRecordNote(
   }
 }
 
-/** Cancel/delete packing record on SQLite first (manager-only + audit reason), then remove locally. */
+/** Cancel/delete packing record on server first (manager-only + audit reason), then remove locally. */
 export async function deletePackingRecord(
   record: PackingRecord,
   reason = ''
@@ -440,7 +440,7 @@ export async function deletePackingRecord(
 }
 
 /**
- * Pull-only reconciliation from authoritative SQLite server.
+ * Pull-only reconciliation from authoritative Supabase backend.
  * Offline creation of orders/clips is disabled to prevent identity misattribution during sync.
  */
 export async function syncAllWithServer(): Promise<{ pushed: number; pulled: number; ok: boolean }> {
